@@ -1,4 +1,4 @@
-# Discord MQTT Bridge
+# <img src="docs/icon.png" alt="" width="36" align="top"> Discord MQTT Bridge
 
 A Windows tray app that connects the Discord desktop app to Home Assistant over MQTT. Your mute and deafen state, voice channel, audio settings and more show up as entities via MQTT discovery, and most of them can be controlled from Home Assistant.
 
@@ -31,11 +31,15 @@ Entity names can be English or German. In the app you can turn off the parts you
 ## Install
 
 1. Download `DiscordMqttBridge.exe` from the [latest release](../../releases/latest).
-2. Run it and follow the setup wizard.
+2. Run it and follow the setup wizard. The exe isn't code-signed, so Windows may show "Windows protected your PC" the first time: click **More info**, then **Run anyway**.
 
 You need Windows 10/11, the Discord desktop app, and an MQTT broker connected to Home Assistant (e.g. the Mosquitto add-on). Discord only allows voice control for apps you own, so the wizard has you create your own application in the [Developer Portal](https://discord.com/developers/applications). Its name is shown on your profile if you use the status text.
 
 Afterwards the app runs in the tray; click the icon for the settings.
+
+**Updating:** quit the app from the tray and replace the exe with the new one at the same path. Settings and tokens are kept.
+
+**Uninstalling:** untick **Start with Windows** on the Status tab, quit the app and delete the exe. To remove everything, also delete `%APPDATA%\DiscordMqttBridge` and the `discord-mqtt-bridge` entries in Credential Manager (Windows Credentials). The entities disappear from Home Assistant once you delete the device there.
 
 ## Dashboard card
 

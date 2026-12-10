@@ -34,11 +34,23 @@ def _inset(points, r):
 
 
 def _rounded_polygon(d, points, r, fill):
+    """Fill a convex polygon whose corners are arcs of radius r, as one smooth outline."""
+    import math
     inner = _inset(points, r)
-    d.polygon(inner, fill=fill)
-    d.line(inner + [inner[0]], fill=fill, width=round(2 * r))
-    for x, y in inner:
-        d.ellipse((x - r, y - r, x + r, y + r), fill=fill)
+    n = len(inner)
+    outline = []
+    for i in range(n):
+        (ax, ay), (bx, by), (cx, cy) = inner[i - 1], inner[i], inner[(i + 1) % n]
+        # outward normals of the edges before and after this corner
+        a1 = math.atan2(-(bx - ax), by - ay)
+        a2 = math.atan2(-(cx - bx), cy - by)
+        if a2 < a1:
+            a2 += 2 * math.pi
+        steps = max(2, int((a2 - a1) / (math.pi / 32)))
+        for k in range(steps + 1):
+            t = a1 + (a2 - a1) * k / steps
+            outline.append((bx + r * math.cos(t), by + r * math.sin(t)))
+    d.polygon(outline, fill=fill)
 
 
 def make_icon(size: int = 64, status: str | None = None) -> Image.Image:
