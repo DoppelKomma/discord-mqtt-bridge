@@ -33,6 +33,7 @@ DEFAULTS: dict = {
     "features": {},                # feature key -> bool; missing keys are on (see FEATURES)
     "speak_hang": 1.5,             # seconds "speaking" stays on after someone stops
     "debug": False,                # log raw Discord events
+    "check_updates": True,         # look for a newer release on GitHub once a day
 }
 
 # feature key -> (title, description); all on by default. Mute and deafen are always on.

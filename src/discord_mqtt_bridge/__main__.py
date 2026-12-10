@@ -12,9 +12,9 @@ import signal
 import sys
 import threading
 
-from . import APP_NAME, __version__, system
+from . import APP_NAME, __version__, system, updater
 from .bridge import BridgeRunner
-from .config import data_dir, log_dir
+from .config import Config, data_dir, log_dir
 
 log = logging.getLogger("discord_mqtt_bridge")
 
@@ -42,7 +42,8 @@ def run_gui(minimized: bool) -> int:
     from .icon import make_tray_icon
 
     runner = BridgeRunner()
-    app = App(runner, start_minimized=minimized)
+    upd = updater.Updater(enabled=lambda: Config.load().get("check_updates", True))
+    app = App(runner, start_minimized=minimized, updater=upd)
     icons = {k: make_tray_icon(64, k) for k in ("ok", "warn", "error", "off")}
 
     def on_ui(fn):
@@ -54,6 +55,8 @@ def run_gui(minimized: bool) -> int:
 
     menu = pystray.Menu(
         pystray.MenuItem("Open", on_ui(app.show), default=True),
+        pystray.MenuItem(lambda _: f"Update to {upd.available.version}" if upd.available else "Update",
+                         on_ui(app.start_update), visible=lambda _: upd.available is not None),
         pystray.MenuItem("Restart bridge", lambda *_: threading.Thread(target=runner.restart, daemon=True).start()),
         pystray.MenuItem("Open log folder", lambda *_: system.open_path(log_dir())),
         pystray.MenuItem("Open data folder", lambda *_: system.open_path(data_dir())),
@@ -82,7 +85,20 @@ def run_gui(minimized: bool) -> int:
             tray.title = tip[:127]
         app.root.after(1000, poll_tray)
 
+    notified = set()
+
+    def on_update_change():
+        try:
+            tray.update_menu()
+            if upd.available and upd.available.version not in notified:
+                notified.add(upd.available.version)
+                tray.notify(f"Version {upd.available.version} is available. Update from the tray menu.", APP_NAME)
+        except Exception as e:
+            log.debug("Tray update: %s", e)
+
+    upd.listeners.append(on_update_change)
     tray.run_detached()
+    upd.start()
     app.root.after(500, poll_tray)
     try:
         app.run()
@@ -100,9 +116,12 @@ def main() -> int:
     ap.add_argument("--minimized", action="store_true", help="start hidden in the tray")
     ap.add_argument("--headless", action="store_true", help="run without GUI")
     ap.add_argument("--version", action="version", version=__version__)
+    ap.add_argument("--after-update", metavar="PIDS", help=argparse.SUPPRESS)
     args = ap.parse_args()
 
     system.setup_logging(debug_console=args.headless)
+    if args.after_update:
+        updater.wait_for_exit(args.after_update)  # the old version is still closing
     if not system.single_instance():
         log.info("Already running; exiting")
         if not args.minimized and not args.headless:
@@ -114,6 +133,7 @@ def main() -> int:
                 pass
         return 1
     log.info("%s %s starting", APP_NAME, __version__)
+    updater.cleanup_old()
     return run_headless() if args.headless else run_gui(args.minimized)
 
 

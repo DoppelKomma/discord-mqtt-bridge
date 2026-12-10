@@ -37,7 +37,7 @@ You need Windows 10/11, the Discord desktop app, and an MQTT broker connected to
 
 Afterwards the app runs in the tray; click the icon for the settings.
 
-**Updating:** quit the app from the tray and replace the exe with the new one at the same path. Settings and tokens are kept.
+**Updating:** the app checks GitHub for a new release once a day and offers it in the tray menu and on the Status tab; one click downloads it and restarts the app. Settings and tokens are kept. The daily check can be turned off on the Status tab.
 
 **Uninstalling:** untick **Start with Windows** on the Status tab, quit the app and delete the exe. To remove everything, also delete `%APPDATA%\DiscordMqttBridge` and the `discord-mqtt-bridge` entries in Credential Manager (Windows Credentials). The entities disappear from Home Assistant once you delete the device there.
 

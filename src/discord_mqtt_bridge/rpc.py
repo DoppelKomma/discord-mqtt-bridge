@@ -18,7 +18,7 @@ log = logging.getLogger(__name__)
 
 REDIRECT_URI = "http://localhost"
 TOKEN_URL = "https://discord.com/api/oauth2/token"
-USER_AGENT = "discord-mqtt-bridge/0.3"
+USER_AGENT = "discord-mqtt-bridge/0.4"
 
 
 class RpcError(Exception):

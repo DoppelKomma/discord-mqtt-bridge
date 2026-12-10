@@ -11,7 +11,7 @@ import webbrowser
 import customtkinter as ctk
 from PIL import ImageTk
 
-from . import APP_NAME, __version__, system
+from . import APP_NAME, __version__, system, updater
 from .config import FEATURES, NODE_ID_RE, Config, catalog_file, data_dir, get_secret, log_dir, set_secret
 from .i18n import LANGUAGES
 from .icon import make_icon, save_ico
@@ -115,8 +115,11 @@ class Tooltip:
 
 
 class App:
-    def __init__(self, runner, start_minimized: bool = False):
+    def __init__(self, runner, start_minimized: bool = False, updater=None):
         self.runner = runner
+        self.updater = updater
+        self._updating = False
+        self._upd_label = self._upd_btn = None
         self.cfg = Config.load()
         self.ui_queue: queue.Queue = queue.Queue()  # callables from other threads, run on the Tk thread
         ctk.set_appearance_mode("system")
@@ -616,7 +619,94 @@ class App:
 
             ctk.CTkCheckBox(parent, text="Start with Windows", variable=var, command=toggle).pack(
                 anchor="w", padx=12)
-        ctk.CTkLabel(parent, text=f"Version {__version__}", text_color=MUTED).pack(anchor="w", padx=12, pady=12)
+        if self.updater is not None:
+            row = ctk.CTkFrame(parent, fg_color="transparent")
+            row.pack(fill="x", padx=12, pady=(16, 4))
+            ctk.CTkLabel(row, text=f"Version {__version__}", text_color=MUTED).pack(side="left")
+            self._upd_label = ctk.CTkLabel(row, text="", anchor="w")
+            self._upd_label.pack(side="left", padx=12)
+            self._upd_btn = ctk.CTkButton(row, text="Check now", width=150, command=self._update_button)
+            self._upd_btn.pack(side="right")
+            upd_var = ctk.BooleanVar(value=self.cfg.get("check_updates", True))
+
+            def toggle_updates():
+                cfg = Config.load()
+                cfg["check_updates"] = upd_var.get()
+                cfg.save()
+                self.cfg["check_updates"] = upd_var.get()
+
+            ctk.CTkCheckBox(parent, text="Check for updates once a day", variable=upd_var,
+                            command=toggle_updates).pack(anchor="w", padx=12, pady=(4, 12))
+            self.updater.listeners.append(lambda: self.ui_queue.put(self._refresh_update))
+            self._refresh_update()
+        else:
+            ctk.CTkLabel(parent, text=f"Version {__version__}", text_color=MUTED).pack(anchor="w", padx=12, pady=12)
+
+    # ------------------------------------------------------------- updates
+    def _refresh_update(self):
+        if self._upd_label is None or self._updating:
+            return
+        u = self.updater
+        if u.checking:
+            self._upd_label.configure(text="Checking for updates…", text_color=MUTED)
+            self._upd_btn.configure(text="Check now", state="disabled")
+        elif u.available:
+            self._upd_label.configure(text=f"Version {u.available.version} is available", text_color=OK)
+            label = f"Update to {u.available.version}" if updater.can_install() else "Open release page"
+            self._upd_btn.configure(text=label, state="normal")
+        else:
+            if u.error:
+                text, color = "Couldn't check for updates", WARN
+            elif u.checked_at:
+                text, color = "Up to date", MUTED
+            else:
+                text, color = "", MUTED
+            self._upd_label.configure(text=text, text_color=color)
+            self._upd_btn.configure(text="Check now", state="normal")
+
+    def _update_button(self):
+        if self.updater.available:
+            self.start_update()
+        else:
+            threading.Thread(target=self.updater.check_now, daemon=True).start()
+
+    def start_update(self):
+        rel = self.updater.available if self.updater else None
+        if rel is None or self._updating:
+            return
+        if not updater.can_install() or not rel.asset_url:
+            webbrowser.open(rel.page_url)
+            return
+        self._updating = True
+        minimized = self.root.state() == "withdrawn"
+
+        def say(text, color=MUTED):
+            if self._upd_label is not None:
+                self._upd_label.configure(text=text, text_color=color)
+
+        if self._upd_btn is not None:
+            self._upd_btn.configure(state="disabled")
+        say(f"Downloading {rel.version}…")
+
+        def work():
+            try:
+                exe = updater.install(rel, progress=lambda f: self.ui_queue.put(
+                    lambda: say(f"Downloading {rel.version}… {round(f * 100)} %")))
+                updater.restart(exe, minimized)
+            except Exception as e:
+                log.warning("Update failed: %s", e)
+
+                def failed():
+                    self._updating = False
+                    say(f"Update failed: {e}", BAD)
+                    if self._upd_btn is not None:
+                        self._upd_btn.configure(state="normal")
+                self.ui_queue.put(failed)
+                return
+            self.ui_queue.put(lambda: say("Restarting…"))
+            self.ui_queue.put(self.quit)
+
+        threading.Thread(target=work, daemon=True).start()
 
     def _log_tab(self, parent):
         box = ctk.CTkTextbox(parent, font=ctk.CTkFont(family="Consolas", size=12), wrap="none")

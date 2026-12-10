@@ -1,5 +1,5 @@
 """Discord MQTT Bridge: Discord voice state and controls in Home Assistant via MQTT."""
 
-__version__ = "0.3.2"
+__version__ = "0.4.0"
 APP_NAME = "Discord MQTT Bridge"
 APP_ID = "DiscordMqttBridge"
