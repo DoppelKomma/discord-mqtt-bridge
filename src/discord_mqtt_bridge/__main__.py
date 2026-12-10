@@ -39,11 +39,11 @@ def run_gui(minimized: bool) -> int:
     import pystray
 
     from .gui import App
-    from .icon import make_icon
+    from .icon import make_tray_icon
 
     runner = BridgeRunner()
     app = App(runner, start_minimized=minimized)
-    icons = {k: make_icon(64, k) for k in ("ok", "warn", "error", "off")}
+    icons = {k: make_tray_icon(64, k) for k in ("ok", "warn", "error", "off")}
 
     def on_ui(fn):
         return lambda *_: app.ui_queue.put(fn)

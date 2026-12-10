@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import queue
 import threading
 import webbrowser
@@ -13,7 +14,7 @@ from PIL import ImageTk
 from . import APP_NAME, __version__, system
 from .config import FEATURES, NODE_ID_RE, Config, catalog_file, data_dir, get_secret, log_dir, set_secret
 from .i18n import LANGUAGES
-from .icon import make_icon
+from .icon import make_icon, save_ico
 from .rpc import REDIRECT_URI
 
 log = logging.getLogger(__name__)
@@ -125,6 +126,16 @@ class App:
         self.root.minsize(680, 520)
         self._icon_img = ImageTk.PhotoImage(make_icon(64))
         self.root.iconphoto(True, self._icon_img)
+        if os.name == "nt":  # without an .ico of our own, CustomTkinter puts its logo on the window
+            try:
+                ico = data_dir() / "icon.ico"
+                save_ico(ico)
+                self.root.iconbitmap(default=str(ico))
+                # Tk only passes 16 and 32 px to Windows, which the taskbar scales up on high-DPI screens;
+                # hand Windows the icon at the sizes it asks for (after CustomTkinter's own icon step)
+                self.root.after(300, lambda: self._set_native_icons(ico))
+            except Exception as e:
+                log.warning("Window icon: %s", e)
         self.root.protocol("WM_DELETE_WINDOW", self.hide)
 
         self._make_vars()
@@ -141,6 +152,32 @@ class App:
         if start_minimized and not self.cfg.problems():
             self.root.withdraw()
         self.root.after(300, self._tick)
+
+    def _set_native_icons(self, ico):
+        try:
+            import ctypes
+            from ctypes import wintypes
+            user32 = ctypes.windll.user32
+            user32.GetParent.restype = wintypes.HWND
+            user32.LoadImageW.restype = wintypes.HANDLE
+            user32.LoadImageW.argtypes = [wintypes.HINSTANCE, wintypes.LPCWSTR, wintypes.UINT,
+                                          ctypes.c_int, ctypes.c_int, wintypes.UINT]
+            user32.SendMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+            hwnd = user32.GetParent(self.root.winfo_id())
+            try:  # sizes for the monitor the window is on (can differ from the main screen)
+                dpi = user32.GetDpiForWindow(hwnd) or 96
+            except AttributeError:
+                dpi = 96
+            for which, metric in ((1, 11), (0, 49)):  # ICON_BIG/SM_CXICON, ICON_SMALL/SM_CXSMICON
+                try:
+                    size = user32.GetSystemMetricsForDpi(metric, dpi)
+                except AttributeError:
+                    size = user32.GetSystemMetrics(metric)
+                handle = user32.LoadImageW(None, str(ico), 1, size, size, 0x10)  # IMAGE_ICON, LR_LOADFROMFILE
+                if handle:
+                    user32.SendMessageW(hwnd, 0x80, which, handle)  # WM_SETICON
+        except Exception as e:
+            log.warning("Window icon: %s", e)
 
     # ------------------------------------------------------------- variables
     def _make_vars(self):
@@ -671,6 +708,8 @@ class App:
     # ------------------------------------------------------------- window and polling
     def show(self):
         self.root.deiconify()
+        if os.name == "nt" and (data_dir() / "icon.ico").exists():
+            self.root.after(50, lambda: self._set_native_icons(data_dir() / "icon.ico"))
         self.root.lift()
         self.root.focus_force()
 
