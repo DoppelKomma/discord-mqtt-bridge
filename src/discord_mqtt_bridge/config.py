@@ -46,7 +46,7 @@ FEATURES: dict[str, tuple[str, str]] = {
     "notifications": ("Notifications", "Discord notifications as an event entity (the message text ends "
                                         "up in Home Assistant's history)"),
     "activity": ("Status text", "A text entity whose value is shown on your Discord profile"),
-    "video": ("Camera and Go Live", "Buttons that toggle your camera and Go Live (no state available)"),
+    "video": ("Camera and screen share", "Buttons that toggle your camera and screen share (no state available)"),
 }
 
 NODE_ID_RE = re.compile(r"^[a-z0-9_]+$")

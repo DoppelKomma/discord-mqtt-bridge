@@ -13,7 +13,7 @@ LABELS = {
         "join_channel": "Join voice channel", "leave_channel": "Disconnect",
         "user_volume": "{name} volume", "user_mute": "{name} local mute",
         "notification": "Notification", "activity": "Status text",
-        "video": "Toggle camera", "screenshare": "Toggle Go Live",
+        "video": "Toggle camera", "screenshare": "Toggle screen share",
         "not_connected": "Not connected", "other_channel": "Other channel", "private_call": "Private call",
         "server": "Server", "channel_pick": "Channel", "people_one": "1 person", "people_many": "{n} people",
         "modes": {"VOICE_ACTIVITY": "Voice activity", "PUSH_TO_TALK": "Push to talk"},

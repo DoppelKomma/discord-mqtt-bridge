@@ -21,7 +21,7 @@ cards:
             entity: sensor.discord_ping
             show_icon: true
             show_state: true
-      # Call controls (only while in a voice channel): mute, deafen, camera, Go Live, disconnect
+      # Call controls (only while in a voice channel): mute, deafen, camera, screen share, disconnect
       - square: false
         type: grid
         columns: 5

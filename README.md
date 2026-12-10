@@ -24,7 +24,7 @@ With the default entity ID prefix `discord`:
 | `number.discord_user_<id>_volume`, `switch.discord_user_<id>_mute` | Volume and local mute for each person in your channel |
 | `event.discord_notification` | Discord notifications |
 | `text.discord_activity` | Status text on your profile ("Playing <app name>") |
-| `button.discord_video`, `button.discord_screenshare` | Toggle camera / Go Live |
+| `button.discord_video`, `button.discord_screenshare` | Toggle camera / screen share |
 
 Entity names can be English or German. In the app you can turn off the parts you don't need, and choose between one channel list or separate server and channel selects.
 
@@ -73,7 +73,7 @@ All JSON except availability. Retained commands are ignored.
 
 ## Limitations
 
-- Camera and Go Live have no readable state. Go Live only works when Discord detects a game.
+- Camera and screen share have no readable state. Screen share only starts when Discord detects a game.
 - Krisp can't be read or controlled.
 - Windows only.
 
