@@ -4,7 +4,30 @@ A Windows tray app that connects the Discord desktop app to Home Assistant over 
 
 > Not affiliated with Discord. It uses Discord's local RPC interface, which isn't officially supported and may change.
 
+## Install
+
+1. Download `DiscordMqttBridge.exe` from the [latest release](../../releases/latest).
+2. Run it and follow the setup wizard. The exe isn't code-signed, so Windows may show "Windows protected your PC" the first time: click **More info**, then **Run anyway**.
+
+You need Windows 10/11, the Discord desktop app, and an MQTT broker connected to Home Assistant (e.g. the Mosquitto add-on). Discord only allows voice control for apps you own, so the wizard has you create your own application in the [Developer Portal](https://discord.com/developers/applications). Its name is shown on your profile if you use the status text.
+
+Afterwards the app runs in the tray; click the icon for the settings.
+
+**Updating:** the app checks GitHub for a new release once a day and offers it in the tray menu and on the Status tab; one click downloads it and restarts the app. Settings and tokens are kept. The daily check can be turned off on the Status tab.
+
+<details>
+<summary><b>Uninstalling</b></summary>
+
+Untick **Start with Windows** on the Status tab, quit the app and delete the exe. To remove everything, also delete `%APPDATA%\DiscordMqttBridge` and the `discord-mqtt-bridge` entries in Credential Manager (Windows Credentials). The entities disappear from Home Assistant once you delete the device there.
+
+</details>
+
 ## Entities
+
+Mute and deafen, voice channel and who's in it, audio settings and devices, speaking indicators, volume and mute for each person, notifications, your status text, camera and screen share. Entity names can be English or German. In the app you can turn off the parts you don't need, and choose between one channel list or separate server and channel selects.
+
+<details>
+<summary><b>All entities</b></summary>
 
 With the default entity ID prefix `discord`:
 
@@ -26,20 +49,7 @@ With the default entity ID prefix `discord`:
 | `text.discord_activity` | Status text on your profile ("Playing <app name>") |
 | `button.discord_video`, `button.discord_screenshare` | Toggle camera / screen share |
 
-Entity names can be English or German. In the app you can turn off the parts you don't need, and choose between one channel list or separate server and channel selects.
-
-## Install
-
-1. Download `DiscordMqttBridge.exe` from the [latest release](../../releases/latest).
-2. Run it and follow the setup wizard. The exe isn't code-signed, so Windows may show "Windows protected your PC" the first time: click **More info**, then **Run anyway**.
-
-You need Windows 10/11, the Discord desktop app, and an MQTT broker connected to Home Assistant (e.g. the Mosquitto add-on). Discord only allows voice control for apps you own, so the wizard has you create your own application in the [Developer Portal](https://discord.com/developers/applications). Its name is shown on your profile if you use the status text.
-
-Afterwards the app runs in the tray; click the icon for the settings.
-
-**Updating:** the app checks GitHub for a new release once a day and offers it in the tray menu and on the Status tab; one click downloads it and restarts the app. Settings and tokens are kept. The daily check can be turned off on the Status tab.
-
-**Uninstalling:** untick **Start with Windows** on the Status tab, quit the app and delete the exe. To remove everything, also delete `%APPDATA%\DiscordMqttBridge` and the `discord-mqtt-bridge` entries in Credential Manager (Windows Credentials). The entities disappear from Home Assistant once you delete the device there.
+</details>
 
 ## Dashboard card
 
@@ -47,13 +57,29 @@ Afterwards the app runs in the tray; click the icon for the settings.
 
 <img src="docs/dashboard-card.png" alt="Example card" width="400">
 
-## Files
+## Limitations
+
+- Camera and screen share have no readable state. Screen share only starts when Discord detects a game.
+- Krisp can't be read or controlled.
+- Windows only.
+
+## Feedback
+
+Feedback is very welcome! Whether something doesn't work, you have an idea or a feature you're missing, or you just want to say you're using it, I'd love to hear from you. [Open an issue](../../issues/new) any time.
+
+## Details
+
+<details>
+<summary><b>Files</b></summary>
 
 - Settings: `%APPDATA%\DiscordMqttBridge\config.json`
 - Secrets and tokens: Windows Credential Manager (`discord-mqtt-bridge`)
 - Log: `%APPDATA%\DiscordMqttBridge\logs\bridge.log`
 
-## MQTT topics
+</details>
+
+<details>
+<summary><b>MQTT topics</b></summary>
 
 Base topic `discord_mqtt/<prefix>`:
 
@@ -75,13 +101,10 @@ Base topic `discord_mqtt/<prefix>`:
 
 All JSON except availability. Retained commands are ignored.
 
-## Limitations
+</details>
 
-- Camera and screen share have no readable state. Screen share only starts when Discord detects a game.
-- Krisp can't be read or controlled.
-- Windows only.
-
-## Development
+<details>
+<summary><b>Development</b></summary>
 
 ```powershell
 python -m venv .venv
@@ -90,6 +113,8 @@ python -m venv .venv
 ```
 
 `--minimized` starts in the tray, `--headless` runs without the GUI. Tests: `pytest`. Build: `pwsh -File packaging\build.ps1`.
+
+</details>
 
 ## License
 
