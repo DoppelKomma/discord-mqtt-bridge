@@ -1,148 +1,197 @@
-# Discord bridge: example dashboard card (only built-in Home Assistant cards, no HACS needed).
+# Discord MQTT Bridge: example dashboard card (only built-in Home Assistant cards, no HACS needed).
 # Add it via Dashboard > Edit > Add card > Manual, and paste this file.
 # Entity ids assume the default prefix "discord"; if you chose another "Entity ID prefix" in the app,
 # replace "discord" in the entity ids below (e.g. switch.discord_mute -> switch.my_pc_mute).
+# Labels come from the entity names, so they follow the language set in the app.
 type: grid
-columns: 1
-square: false
 cards:
-  - type: heading
-    heading: Discord
-    icon: mdi:headset
-    badges:
-      - type: entity
-        entity: sensor.discord_connection
-        show_icon: true
-        show_state: true
-      - type: entity
-        entity: sensor.discord_ping
-        show_icon: true
-        show_state: true
-
-  # Mute / deafen: tap the icon to toggle; the state line shows channel, server and people in the call.
   - type: grid
-    columns: 2
+    columns: 1
     square: false
     cards:
+      - type: heading
+        heading: Discord
+        icon: mdi:headset
+        badges:
+          - type: entity
+            entity: sensor.discord_connection
+            show_icon: true
+            show_state: true
+          - type: entity
+            entity: sensor.discord_ping
+            show_icon: true
+            show_state: true
+      # Call controls (only while in a voice channel): mute, deafen, camera, Go Live, disconnect
+      - square: false
+        type: grid
+        columns: 5
+        visibility:
+          - condition: state
+            entity: binary_sensor.discord_in_voice
+            state: 'on'
+        cards:
+          - type: tile
+            entity: switch.discord_mute
+            name: ''
+            color: red
+            hide_state: true
+            vertical: true
+            icon_tap_action:
+              action: toggle
+            features_position: bottom
+          - type: tile
+            entity: switch.discord_deaf
+            name: ''
+            color: red
+            hide_state: true
+            vertical: true
+            icon_tap_action:
+              action: toggle
+            features_position: bottom
+          - type: tile
+            entity: button.discord_video
+            name: ''
+            hide_state: true
+            vertical: true
+            tap_action:
+              action: perform-action
+              perform_action: button.press
+              target:
+                entity_id: button.discord_video
+            icon_tap_action:
+              action: perform-action
+              perform_action: button.press
+              target:
+                entity_id: button.discord_video
+            features_position: bottom
+          - type: tile
+            entity: button.discord_screenshare
+            name: ''
+            hide_state: true
+            vertical: true
+            tap_action:
+              action: perform-action
+              perform_action: button.press
+              target:
+                entity_id: button.discord_screenshare
+            icon_tap_action:
+              action: perform-action
+              perform_action: button.press
+              target:
+                entity_id: button.discord_screenshare
+            features_position: bottom
+          - type: tile
+            entity: button.discord_leave_channel
+            name: ''
+            color: red
+            hide_state: true
+            vertical: true
+            tap_action:
+              action: perform-action
+              perform_action: button.press
+              target:
+                entity_id: button.discord_leave_channel
+              confirmation:
+                text: Disconnect from the voice channel?
+            icon_tap_action:
+              action: perform-action
+              perform_action: button.press
+              target:
+                entity_id: button.discord_leave_channel
+              confirmation:
+                text: Disconnect from the voice channel?
+            features_position: bottom
+      # Join a channel (selecting one joins it)
       - type: tile
-        entity: switch.discord_mute
-        name: Stumm
-        color: red
-        vertical: false
-        state_content: [channel, server]
-        icon_tap_action: {action: toggle}
-      - type: tile
-        entity: switch.discord_deaf
-        name: Taub
-        color: red
-        vertical: false
-        state_content: [state, members]
-        icon_tap_action: {action: toggle}
-
-  # Join a channel (selecting one joins it). If the bridge's split server/channel option is on, you can use
-  # select.discord_server + select.discord_channel side by side instead.
-  - type: tile
-    entity: select.discord_join_channel
-    name: Sprachkanal
-    hide_state: true
-    vertical: false
-    features_position: bottom
-    features: [{type: select-options}]
-
-  # Call actions (only while in a voice channel).
-  - type: grid
-    columns: 3
-    square: false
-    visibility:
-      - {condition: state, entity: binary_sensor.discord_in_voice, state: "on"}
-    cards:
-      - type: tile
-        entity: button.discord_video
-        name: Kamera
-        hide_state: true
-        vertical: true
-        tap_action: {action: perform-action, perform_action: button.press, target: {entity_id: button.discord_video}}
-        icon_tap_action: {action: perform-action, perform_action: button.press, target: {entity_id: button.discord_video}}
-      - type: tile
-        entity: button.discord_screenshare
-        name: Teilen
-        hide_state: true
-        vertical: true
-        tap_action: {action: perform-action, perform_action: button.press, target: {entity_id: button.discord_screenshare}}
-        icon_tap_action: {action: perform-action, perform_action: button.press, target: {entity_id: button.discord_screenshare}}
-      - type: tile
-        entity: button.discord_leave_channel
-        name: Auflegen
-        color: red
-        hide_state: true
-        vertical: true
-        tap_action:
-          action: perform-action
-          perform_action: button.press
-          target: {entity_id: button.discord_leave_channel}
-          confirmation: {text: "Sprachkanal verlassen?"}
-        icon_tap_action:
-          action: perform-action
-          perform_action: button.press
-          target: {entity_id: button.discord_leave_channel}
-          confirmation: {text: "Sprachkanal verlassen?"}
-
-  # People in the call (names from the members sensor).
-  - type: tile
-    entity: sensor.discord_members
-    name: Im Kanal
-    vertical: false
-    state_content: [members]
-    visibility:
-      - {condition: state, entity: binary_sensor.discord_in_voice, state: "on"}
-
-  # Audio: volume + device per side.
-  - type: heading
-    heading: Audio
-    heading_style: subtitle
-  - type: grid
-    columns: 2
-    square: false
-    cards:
-      - type: tile
-        entity: number.discord_input_volume
-        name: Mikrofon
-        vertical: false
-        features_position: bottom
-        features: [{type: numeric-input, style: slider}]
-      - type: tile
-        entity: number.discord_output_volume
-        name: Ausgabe
-        vertical: false
-        features_position: bottom
-        features: [{type: numeric-input, style: slider}]
-      - type: tile
-        entity: select.discord_input_device
-        name: Mikrofon-Gerät
-        hide_state: true
-        vertical: false
-        features_position: bottom
-        features: [{type: select-options}]
-      - type: tile
-        entity: select.discord_output_device
-        name: Ausgabegerät
+        entity: select.discord_join_channel
+        name:
+          type: entity
         hide_state: true
         vertical: false
         features_position: bottom
-        features: [{type: select-options}]
+        features:
+          - type: select-options
+      # People in the call
       - type: tile
-        entity: select.discord_mode
-        name: Eingabemodus
-        hide_state: true
+        visibility:
+          - condition: state
+            entity: binary_sensor.discord_in_voice
+            state: 'on'
+        entity: sensor.discord_members
+        name:
+          type: entity
+        state_content:
+          - members
+          - state
         vertical: false
         features_position: bottom
-        features: [{type: select-options}]
-      - type: tile
-        entity: text.discord_activity
-        name: Status
-        vertical: false
-  - type: entities
-    entities:
-      - {entity: switch.discord_noise_suppression, name: Rauschunterdrückung}
-      - {entity: switch.discord_echo_cancellation, name: Echounterdrückung}
-      - {entity: switch.discord_automatic_gain_control, name: Automatische Verstärkung}
+      - type: heading
+        heading: Audio
+        heading_style: subtitle
+      - type: grid
+        columns: 2
+        square: false
+        cards:
+          - type: tile
+            entity: number.discord_input_volume
+            name:
+              type: entity
+            vertical: false
+            features_position: bottom
+            features:
+              - type: numeric-input
+                style: slider
+          - type: tile
+            entity: number.discord_output_volume
+            name:
+              type: entity
+            vertical: false
+            features_position: bottom
+            features:
+              - type: numeric-input
+                style: slider
+          - type: tile
+            entity: select.discord_input_device
+            name:
+              type: entity
+            hide_state: true
+            vertical: false
+            features_position: bottom
+            features:
+              - type: select-options
+          - type: tile
+            entity: select.discord_output_device
+            name:
+              type: entity
+            hide_state: true
+            vertical: false
+            features_position: bottom
+            features:
+              - type: select-options
+          - type: tile
+            entity: select.discord_mode
+            name:
+              type: entity
+            hide_state: true
+            vertical: false
+            features_position: bottom
+            features:
+              - type: select-options
+          - type: tile
+            entity: text.discord_activity
+            name:
+              type: entity
+            vertical: false
+      - type: entities
+        entities:
+          - entity: switch.discord_noise_suppression
+            name:
+              type: entity
+          - entity: switch.discord_echo_cancellation
+            name:
+              type: entity
+          - entity: switch.discord_automatic_gain_control
+            name:
+              type: entity
+    grid_options:
+      columns: full
