@@ -60,6 +60,8 @@ Afterwards the app sits in the tray. Click the icon to open the settings; the **
 
 [`examples/dashboard-card.yaml`](examples/dashboard-card.yaml) is a ready-made card that uses only built-in Home Assistant cards (no HACS): connection and ping, a row of call buttons (mute, deafen, camera, Go Live, disconnect) while you're in a channel, the join select, the people in the call, and the audio settings. Add it via **Dashboard > Edit > Add card > Manual** and paste the file.
 
+<img src="docs/dashboard-card.png" alt="The example card in Home Assistant, with German entity names" width="400">
+
 The card uses the default entity ID prefix `discord`. If you chose another prefix in the app, replace `discord` in its entity IDs (e.g. `switch.discord_mute` becomes `switch.my_pc_mute`). Its labels come from the entity names, so they follow the language you set in the app.
 
 ## Where things are stored
