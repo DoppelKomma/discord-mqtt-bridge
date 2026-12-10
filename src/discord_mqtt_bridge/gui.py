@@ -18,6 +18,7 @@ from .rpc import REDIRECT_URI
 
 log = logging.getLogger(__name__)
 
+PICKERS = {"combined": "One list", "split": "Server + channel"}
 PORTAL_URL = "https://discord.com/developers/applications"
 PAD = {"padx": 12, "pady": 6}
 MUTED = ("gray40", "gray65")
@@ -45,6 +46,14 @@ HELP = {
                "creates new entities.",
     "language": "Language of the entity names and state texts in Home Assistant "
                 "(e.g. \"Mute\" or \"Stumm\"). This window stays English.",
+    "channel_picker": "How you join channels from Home Assistant. \"One list\": a single select with all your "
+                      "favourite channels. \"Server + channel\": additionally a Server select and a Channel select; "
+                      "picking a server only changes the channel list, picking a channel joins it. Both use the "
+                      "channels ticked on the Voice channels tab.",
+    "dynamic_icons": "Shows a crossed-out microphone or headphones on the mute and deafen switches only while "
+                     "they are on. Home Assistant can't change MQTT icons by itself, so the app re-sends the "
+                     "switch's configuration on every change (a workaround, but harmless at this rate). Works on "
+                     "every dashboard. An icon you set yourself in Home Assistant takes precedence.",
     "base_topic": "MQTT topic under which the app publishes its state and listens for commands, e.g. "
                   "discord_mqtt/discord/state. Leave empty for the default. Only change it if you use "
                   "these topics in your own automations or need a particular layout.",
@@ -150,8 +159,10 @@ class App:
             "base_topic": S(value=c.get("base_topic") or ""),
             "discovery_prefix": S(value=c["discovery_prefix"]),
             "language": S(value=LANGUAGES.get(c["language"], "English")),
+            "channel_picker": S(value=PICKERS.get(c.get("channel_picker"), PICKERS["combined"])),
             **{f"feature_{k}": B(value=c.feature(k)) for k in FEATURES},
             "debug": B(value=bool(c["debug"])),
+            "dynamic_icons": B(value=bool(c.get("dynamic_icons", True))),
         }
         self.favorites: dict[str, str] = dict(c.get("voice_channels") or {})
 
@@ -183,7 +194,8 @@ class App:
             "device_name": v["device_name"].strip() or "Discord", "node_id": node,
             "base_topic": v["base_topic"].strip().strip("/"),
             "discovery_prefix": v["discovery_prefix"].strip() or "homeassistant",
-            "language": lang, "debug": v["debug"],
+            "language": lang, "debug": v["debug"], "dynamic_icons": v["dynamic_icons"],
+            "channel_picker": next((k for k, n in PICKERS.items() if n == v["channel_picker"]), "combined"),
             "features": {k: bool(v[f"feature_{k}"]) for k in FEATURES},
             "voice_channels": self.favorites,
         })
@@ -270,6 +282,10 @@ class App:
                   "e.g. discord gives switch.discord_mute. Use a different one per PC.", info="node_id")
         self._row(g, 4, "Entity language", ctk.CTkOptionMenu(g, values=list(LANGUAGES.values()),
                                                              variable=self.v["language"]), info="language")
+        self._row(g, 6, "Channel picker", ctk.CTkOptionMenu(g, values=list(PICKERS.values()),
+                                                            variable=self.v["channel_picker"]), info="channel_picker")
+        self._row(g, 8, "", ctk.CTkCheckBox(g, text="Dynamic mute/deafen icons", variable=self.v["dynamic_icons"]),
+                  info="dynamic_icons")
         adv = ctk.CTkFrame(parent, fg_color="transparent")
         adv.pack(fill="x", pady=(10, 0))
         ctk.CTkLabel(adv, text="Advanced", font=ctk.CTkFont(weight="bold"), anchor="w").pack(fill="x", padx=12)

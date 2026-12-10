@@ -28,6 +28,8 @@ DEFAULTS: dict = {
     "language": "en",              # entity names: "en" or "de"
     "voice_channels": {},          # label -> channel id, options of the "join channel" select
     "users": {},                   # label -> user id, always get volume/mute entities
+    "channel_picker": "combined",  # "combined": one join select; "split": also server + channel selects
+    "dynamic_icons": True,         # mute/deaf icon follows the state (re-sends their discovery config)
     "features": {},                # feature key -> bool; missing keys are on (see FEATURES)
     "speak_hang": 1.5,             # seconds "speaking" stays on after someone stops
     "debug": False,                # log raw Discord events

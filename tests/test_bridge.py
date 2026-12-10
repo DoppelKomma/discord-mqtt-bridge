@@ -175,15 +175,119 @@ def test_unmute_while_deafened_undeafens(bridge):
 
 
 def test_channel_options_grouped_by_server(bridge):
-    bridge.favorites = {"Couch": "1", "Keller": "2", "General": "3"}
-    bridge._index_catalog({"a": {"name": "Minze", "channels": [{"id": "1", "name": "Couch"}, {"id": "2", "name": "Keller"}]},
+    bridge.favorites = {"Lounge": "1", "Workshop": "2", "General": "3"}
+    bridge._index_catalog({"a": {"name": "Harbor", "channels": [{"id": "1", "name": "Lounge"}, {"id": "2", "name": "Workshop"}]},
                            "b": {"name": "Alpha", "channels": [{"id": "3", "name": "General"}]}})
     ent = bridge.build_discovery()
     opts = ent["homeassistant/select/pc1/join_channel/config"]["options"]
-    assert opts == ["Not connected", "Alpha › General", "Minze › Couch", "Minze › Keller", "Other channel"]
+    assert opts == ["Not connected", "Alpha › General", "Harbor › Lounge", "Harbor › Workshop", "Other channel"]
     fav = [p for t, p, _ in bridge.mqtt.sent if t == "discord_mqtt/pc1/favorites"][-1]
-    assert json.loads(fav)["servers"]["Minze"][1] == {"channel": "Keller", "id": "2", "option": "Minze › Keller"}
+    assert json.loads(fav)["servers"]["Harbor"][1] == {"channel": "Workshop", "id": "2", "option": "Harbor › Workshop"}
     # one server only: plain names
-    bridge.favorites = {"Couch": "1", "Keller": "2"}
+    bridge.favorites = {"Lounge": "1", "Workshop": "2"}
     opts = bridge.build_discovery()["homeassistant/select/pc1/join_channel/config"]["options"]
-    assert opts == ["Not connected", "Couch", "Keller", "Other channel"]
+    assert opts == ["Not connected", "Lounge", "Workshop", "Other channel"]
+
+
+def _last(bridge, topic):
+    return [p for t, p, _ in bridge.mqtt.sent if t == topic][-1]
+
+
+def _catalog(bridge):
+    bridge.favorites = {"Lounge": "1", "Workshop": "2", "General": "3"}
+    bridge._index_catalog({"a": {"name": "Harbor", "channels": [{"id": "1", "name": "Lounge"}, {"id": "2", "name": "Workshop"}]},
+                           "b": {"name": "Alpha", "channels": [{"id": "3", "name": "General"}]}})
+
+
+def test_call_attributes(bridge):
+    bridge.L = B.labels("de")
+    bridge.publish_channel()
+    assert _last(bridge, "discord_mqtt/pc1/call") == {"self_mute": False, "channel": "Nicht verbunden",
+                                                     "server": "", "members": ""}
+    bridge.channel = {"id": "1", "name": "Lounge", "guild": "Harbor"}
+    for uid in ("1", "7", "8"):
+        bridge._member_update({"user": {"id": uid, "username": f"u{uid}"}, "voice_state": {}}, publish=False)
+    bridge.publish_channel()
+    assert _last(bridge, "discord_mqtt/pc1/call") == {"self_mute": False, "channel": "Lounge", "server": "Harbor",
+                                                     "members": "3 Personen"}
+    ent = bridge.build_discovery()
+    assert ent["homeassistant/switch/pc1/deaf/config"]["json_attributes_topic"] == "discord_mqtt/pc1/call"
+
+
+def test_split_picker(bridge):
+    _catalog(bridge)
+    ent = bridge.build_discovery()
+    assert ent["homeassistant/select/pc1/server/config"] is None  # combined by default
+    bridge.cfg["channel_picker"] = "split"
+    ent = bridge.build_discovery()
+    assert ent["homeassistant/select/pc1/server/config"]["options"] == ["Alpha", "Harbor"]
+    assert ent["homeassistant/select/pc1/channel/config"]["options"] == ["Not connected", "General"]
+
+    calls = []
+
+    class FakeIPC:
+        async def command(self, cmd, args=None, evt=None, timeout=15):
+            calls.append((cmd, args))
+            return {}
+
+    bridge.ipc = FakeIPC()
+    bridge.online = True
+    bridge.state = {"mute": False, "deaf": False}
+
+    async def go():
+        await bridge.command("discord_mqtt/pc1/server/set", "Harbor")  # only changes the list
+        assert calls == []
+        opts = bridge.build_discovery()["homeassistant/select/pc1/channel/config"]["options"]
+        assert opts == ["Not connected", "Lounge", "Workshop"]
+        assert _last(bridge, "discord_mqtt/pc1/picker") == {"server": "Harbor", "channel": "Not connected"}
+        await bridge.command("discord_mqtt/pc1/channel/set", "Workshop")
+        await bridge.command("discord_mqtt/pc1/channel/set", "Not connected")
+
+    asyncio.run(go())
+    assert calls == [("SELECT_VOICE_CHANNEL", {"channel_id": "2", "force": True}),
+                     ("SELECT_VOICE_CHANNEL", {"channel_id": None})]
+    bridge.channel = {"id": "2", "name": "Workshop", "guild": "Harbor"}
+    bridge.publish_picker()
+    assert _last(bridge, "discord_mqtt/pc1/picker") == {"server": "Harbor", "channel": "Workshop"}
+
+
+def test_members_refetched_after_join(bridge, monkeypatch):
+    answers = [{"id": "5", "name": "Lounge", "voice_states": []},
+               {"id": "5", "name": "Lounge", "voice_states": [{"user": {"id": "1", "username": "me"}, "voice_state": {}},
+                                                             {"user": {"id": "9", "username": "x"}, "voice_state": {}}]}]
+
+    class FakeIPC:
+        async def command(self, cmd, args=None, evt=None, timeout=15):
+            return answers.pop(0) if cmd == "GET_CHANNEL" else {}
+
+    async def no_sleep(_):
+        pass
+
+    monkeypatch.setattr(B.asyncio, "sleep", no_sleep)
+    asyncio.run(bridge._on_channel_select(FakeIPC(), "5"))
+    assert set(bridge.members) == {"1", "9"}
+    assert _last(bridge, "discord_mqtt/pc1/call")["members"] == "2 people"
+
+
+def test_dynamic_icons(bridge):
+    cfg_topic = "homeassistant/switch/pc1/mute/config"
+    bridge.apply_voice_settings({"mute": False, "deaf": False})
+    assert bridge.build_discovery()[cfg_topic]["icon"] == "mdi:microphone"  # on by default
+    bridge.cfg["dynamic_icons"] = False
+    assert bridge.build_discovery()[cfg_topic]["icon"] == "mdi:microphone-off"  # static when off
+    bridge.cfg["dynamic_icons"] = True
+    bridge.publish_discovery()
+    bridge.mqtt.sent.clear()
+    bridge.apply_voice_settings({"mute": False, "deaf": True})
+    sent = {t: p for t, p, _ in bridge.mqtt.sent}
+    assert json.loads(sent[cfg_topic])["icon"] == "mdi:microphone-off"
+    assert json.loads(sent["homeassistant/switch/pc1/deaf/config"])["icon"] == "mdi:headphones-off"
+    assert sum(t.endswith("/config") for t in sent) == 2  # nothing else re-sent
+    bridge.mqtt.sent.clear()
+    bridge.apply_voice_settings({"input": {"volume": 40}})  # unrelated change: no config
+    assert not any(t.endswith("/config") for t, _, _ in bridge.mqtt.sent)
+
+
+def test_deaf_attributes_include_channel(bridge):
+    tpl = bridge.build_discovery()["homeassistant/switch/pc1/deaf/config"]["json_attributes_template"]
+    assert "value_json.channel" in tpl and "value_json.server" in tpl and "value_json.members" in tpl

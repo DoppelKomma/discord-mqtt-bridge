@@ -121,7 +121,7 @@ class MqttSide:
         b.publish_all()
 
     def on_disconnect(self, client, userdata, flags, reason_code, properties):
-        log.warning("MQTT disconnected: %s", reason_code)
+        (log.warning if reason_code.is_failure else log.info)("MQTT disconnected: %s", reason_code)
         self.bridge.status.update(mqtt="Reconnecting", mqtt_ok=False)
 
     def on_message(self, client, userdata, msg):
@@ -150,6 +150,8 @@ class Bridge:
         self.favorites: dict[str, str] = dict(cfg.get("voice_channels") or {})
         self.channel_info: dict[str, tuple[str, str]] = {}  # channel id -> (server, channel), from the catalog
         self.join_map: dict[str, str] = {}  # select option -> channel id
+        self.fav_groups: dict[str, list[dict]] = {}  # server -> favourite channels
+        self.picked_server: str | None = None  # split picker: last chosen server
         self.load_catalog()
         self.users: dict[str, str] = dict(cfg.get("users") or {})
         self.client_id = str(cfg["discord_client_id"])
@@ -207,6 +209,8 @@ class Bridge:
                 self.mqtt.pub(self.t(feature), "")
         if not self.on("channel"):
             self.mqtt.pub(self.t("favorites"), "")
+        if not (self.on("channel") and self.cfg.get("channel_picker") == "split"):
+            self.mqtt.pub(self.t("picker"), "")
         for uid, st in list(self.user_state.items()):
             self.mqtt.pub(self.t(f"user/{uid}"), st)
         self.mqtt.pub(self.t("availability"), "online" if online else "offline")
@@ -251,11 +255,19 @@ class Bridge:
                 remove(comp, key)
 
         st = self.t("state")
-        add("switch", "mute", L["mute"], icon="mdi:microphone-off", state_topic=st, command_topic=self.t("mute/set"),
-            value_template="{{ 'ON' if value_json.mute else 'OFF' }}", json_attributes_topic=st,
-            json_attributes_template="{{ {'self_mute': value_json.self_mute} | tojson }}")
-        add("switch", "deaf", L["deaf"], icon="mdi:headphones-off", state_topic=st, command_topic=self.t("deaf/set"),
-            value_template="{{ 'ON' if value_json.deaf else 'OFF' }}")
+        # Home Assistant has no icon template for MQTT entities; with dynamic_icons the config is re-sent
+        # with the matching icon whenever mute/deaf changes (see apply_voice_settings).
+        dyn, cur = self.cfg.get("dynamic_icons", True), self.state or {}
+        mute_icon = ("mdi:microphone-off" if cur.get("mute") else "mdi:microphone") if dyn else "mdi:microphone-off"
+        deaf_icon = ("mdi:headphones-off" if cur.get("deaf") else "mdi:headphones") if dyn else "mdi:headphones-off"
+        add("switch", "mute", L["mute"], icon=mute_icon, state_topic=st, command_topic=self.t("mute/set"),
+            value_template="{{ 'ON' if value_json.mute else 'OFF' }}", json_attributes_topic=self.t("call"),
+            # explicit: Home Assistant keeps an old attributes template when an update just leaves it out
+            json_attributes_template="{{ value_json | tojson }}")
+        add("switch", "deaf", L["deaf"], icon=deaf_icon, state_topic=st, command_topic=self.t("deaf/set"),
+            value_template="{{ 'ON' if value_json.deaf else 'OFF' }}", json_attributes_topic=self.t("call"),
+            json_attributes_template="{{ {'channel': value_json.channel, 'server': value_json.server, "
+                                     "'members': value_json.members} | tojson }}")
         for key, icon in (("noise_suppression", "mdi:waveform"), ("echo_cancellation", "mdi:surround-sound"),
                           ("automatic_gain_control", "mdi:tune-vertical")):
             add_if("audio", "switch", key, L[key], icon=icon, state_topic=st, entity_category="config",
@@ -292,6 +304,17 @@ class Bridge:
             options=[L["not_connected"], *self.join_options(), L["other_channel"]], state_topic=ch,
             value_template="{{ value_json.select }}", command_topic=self.t("join_channel/set"),
             json_attributes_topic=self.t("favorites"))
+        split = self.on("channel") and self.cfg.get("channel_picker") == "split"
+        if split:
+            pk = self.t("picker")
+            add("select", "server", L["server"], icon="mdi:server", options=list(self.fav_groups) or ["-"],
+                state_topic=pk, value_template="{{ value_json.server }}", command_topic=self.t("server/set"))
+            add("select", "channel", L["channel_pick"], icon="mdi:volume-source",
+                options=[L["not_connected"], *[c["channel"] for c in self.fav_groups.get(self._picked(), [])]],
+                state_topic=pk, value_template="{{ value_json.channel }}", command_topic=self.t("channel/set"))
+        else:
+            remove("select", "server")
+            remove("select", "channel")
         add_if("channel", "button", "leave_channel", L["leave_channel"], icon="mdi:phone-hangup",
             command_topic=self.t("leave_channel/press"))
 
@@ -368,9 +391,13 @@ class Bridge:
                 return
             old = self.state or {}
             self.state = s
-        if (old.get("mute"), old.get("deaf")) != (s.get("mute"), s.get("deaf")):
+        mute_changed = (old.get("mute"), old.get("deaf")) != (s.get("mute"), s.get("deaf"))
+        if mute_changed:
             log.info("Voice state: mute=%s deaf=%s", s.get("mute"), s.get("deaf"))
         self.mqtt.pub(self.t("state"), s)
+        if mute_changed and self.cfg.get("dynamic_icons", True):
+            self.publish_discovery()  # only the mute/deaf configs differ, so only they are re-sent
+        self.publish_call()
 
     # ------------------------------------------------------------- channel
     async def update_channel(self, ipc: DiscordIPC, ch: dict | None):
@@ -409,9 +436,12 @@ class Bridge:
             where = f"{guild or '-'} / {self.channel['name']}" if new_id else None
             log.info("Voice channel: %s", where or "none")
             self.status.update(channel=where)
+            if new_id and guild:
+                self.picked_server = guild  # the split picker follows you to the server you joined
             self.publish_channel()
             self.publish_speaking()
             self.publish_discovery()
+            self.publish_picker()  # again, now that the channel select has this server's options
 
     def _member_update(self, vs: dict, publish=True):
         u = vs.get("user") or {}
@@ -433,7 +463,40 @@ class Bridge:
             self.publish_channel()
             self.publish_discovery()
 
+    def _picked(self) -> str | None:
+        """Server shown in the split picker: the last chosen one (joining a channel sets it), else the one
+        you're in, else the first."""
+        if self.picked_server in self.fav_groups:
+            return self.picked_server
+        guild = (self.channel or {}).get("guild") if (self.channel or {}).get("id") else None
+        if guild in self.fav_groups:
+            return guild
+        return next(iter(self.fav_groups), None)
+
+    def publish_call(self):
+        """Call summary for the mute/deaf switch attributes (tile cards show them with state_content)."""
+        ch = self.channel or {}
+        connected = bool(ch.get("id")) and self.on("channel")
+        n = len(self.members)
+        people = "" if not connected else self.L["people_one"] if n == 1 else self.L["people_many"].format(n=n)
+        payload = {"self_mute": bool((self.state or {}).get("self_mute")),
+                   "channel": ch.get("name") if connected else self.L["not_connected"],
+                   "server": (ch.get("guild") or "") if connected else "", "members": people}
+        if payload != getattr(self, "_call_sent", None):
+            self._call_sent = payload
+            self.mqtt.pub(self.t("call"), payload)
+
+    def publish_picker(self):
+        if not (self.on("channel") and self.cfg.get("channel_picker") == "split"):
+            return
+        server = self._picked()
+        cid = (self.channel or {}).get("id")
+        name = next((c["channel"] for c in self.fav_groups.get(server, []) if c["id"] == cid), None)
+        self.mqtt.pub(self.t("picker"), {"server": server or "-", "channel": name or self.L["not_connected"]})
+
     def publish_channel(self):
+        self.publish_call()
+        self.publish_picker()
         if not self.on("channel"):
             return
         ch = self.channel or {}
@@ -520,6 +583,22 @@ class Bridge:
         try:
             ch = await ipc.command("GET_CHANNEL", {"channel_id": channel_id}) if channel_id else None
             await self.update_channel(ipc, ch)
+            # Right after joining, Discord often lists the channel without you (and, when the join came
+            # from us, without anyone): ask again until you show up, adding whoever is missing.
+            for delay in (1.0, 2.0, 4.0):
+                if not channel_id or self.user_id in self.members:
+                    break
+                await asyncio.sleep(delay)
+                if (self.channel or {}).get("id") != channel_id:
+                    break
+                ch = await ipc.command("GET_CHANNEL", {"channel_id": channel_id})
+                missing = [vs for vs in ch.get("voice_states") or []
+                           if str((vs.get("user") or {}).get("id")) not in self.members]
+                for vs in missing:
+                    self._member_update(vs, publish=False)
+                if missing:
+                    self.publish_channel()
+                    self.publish_discovery()
         except (RpcError, Closed, TimeoutError) as e:
             log.warning("Channel update failed: %s", e)
 
@@ -572,6 +651,7 @@ class Bridge:
 
         key = sub[0]
         need = {"activity": "activity", "join_channel": "channel", "leave_channel": "channel", "video": "video",
+                "server": "channel", "channel": "channel",
                 "screenshare": "video", "mute": None, "deaf": None}.get(key, "audio")
         if need and not self.on(need):
             return log.warning("Ignoring %s: feature %r is turned off", topic, need)
@@ -591,6 +671,26 @@ class Bridge:
                 self.publish_channel()  # snap the select back
                 return
             log.info("Voice channel select: %s", payload)
+            return
+        if key == "server":
+            self.join_options()
+            if payload in self.fav_groups:
+                self.picked_server = payload
+                self.publish_discovery()  # the channel select's options follow the server
+            self.publish_picker()
+            return
+        if key == "channel":
+            self.join_options()
+            if payload == L["not_connected"]:
+                await ipc.command("SELECT_VOICE_CHANNEL", {"channel_id": None})
+                log.info("Left voice channel")
+                return
+            cid = next((c["id"] for c in self.fav_groups.get(self._picked(), []) if c["channel"] == payload), None)
+            if cid is None:
+                self.publish_picker()  # snap back
+                return
+            await ipc.command("SELECT_VOICE_CHANNEL", {"channel_id": cid, "force": True}, timeout=20)
+            log.info("Voice channel select: %s / %s", self._picked(), payload)
             return
         if key == "leave_channel":
             await ipc.command("SELECT_VOICE_CHANNEL", {"channel_id": None})
@@ -777,6 +877,7 @@ class Bridge:
                 option += " "
             self.join_map[option] = cid
             groups.setdefault(server or "?", []).append({"channel": name, "id": cid, "option": option})
+        self.fav_groups = groups
         payload = json.dumps({"servers": groups}, ensure_ascii=False)
         if payload != getattr(self, "_favorites_sent", None):
             self._favorites_sent = payload

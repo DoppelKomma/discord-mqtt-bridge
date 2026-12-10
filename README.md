@@ -10,7 +10,7 @@ All entities belong to one device (default name "Discord"). With the default ent
 
 | Entity | What it does |
 |---|---|
-| `switch.discord_mute`, `switch.discord_deaf` | Your mute and deafen state, switchable. Like in Discord, deafening also shows you as muted, and unmuting while deafened undeafens you (the plain mute flag is in the `self_mute` attribute) |
+| `switch.discord_mute`, `switch.discord_deaf` | Your mute and deafen state, switchable. Like in Discord, deafening also shows you as muted, and unmuting while deafened undeafens you (the plain mute flag is in the `self_mute` attribute). Both switches carry the call as attributes: `channel`, `server` and `members` (e.g. "3 people") |
 | `switch.discord_noise_suppression`, `_echo_cancellation`, `_automatic_gain_control` | Voice processing (noise suppression is Discord's "Standard" mode; Krisp can't be read or set) |
 | `number.discord_input_volume`, `number.discord_output_volume` | Mic 0–100 %, output 0–200 % |
 | `select.discord_mode` | Voice activity or push to talk |
@@ -20,12 +20,17 @@ All entities belong to one device (default name "Discord"). With the default ent
 | `binary_sensor.discord_speaking`, `binary_sensor.discord_anyone_speaking` | Speaking indicators |
 | `sensor.discord_connection`, `sensor.discord_ping` | Voice connection state and ping |
 | `select.discord_join_channel`, `button.discord_leave_channel` | Join one of your favourite channels or disconnect. With favourites on several servers, options read "Server › Channel"; the `servers` attribute lists them grouped by server for custom cards |
+| `select.discord_server`, `select.discord_channel` | Only with the channel picker set to "Server + channel": pick a server (only changes the channel list), then a channel (joins it; "Not connected" leaves) |
 | `number.discord_user_<id>_volume`, `switch.discord_user_<id>_mute` | Per-person volume and local mute, created automatically for everyone in your channel |
 | `event.discord_notification` | Discord notifications (title, body, author) |
 | `text.discord_activity` | A custom status text shown on your profile |
 | `button.discord_video`, `button.discord_screenshare` | Toggle camera / Go Live (Discord reports no state for these) |
 
 Entity names are available in English and German.
+
+**Dynamic mute/deafen icons** (Home Assistant page, on by default): the two switches show a crossed-out microphone or headphones only while they're on. Home Assistant has no icon templates for MQTT entities, so the app re-sends the switch's discovery config with the matching icon on each change. That's a workaround (it only happens when you mute or deafen), so you can turn it off; the icons are then always crossed out.
+
+**Channel picker** (Home Assistant page of the app): "One list" (default) gives the single join select. "Server + channel" adds a server select and a channel select next to it, built from the channels you ticked on the Voice channels tab. The join select stays in both modes.
 
 On the **Features** page you choose which of these you want: audio settings, voice channel, speaking indicators, connection and ping, per-person controls, notifications, status text, camera and Go Live. Mute and deafen are always included. Turning a feature off removes its entities from Home Assistant.
 
@@ -50,6 +55,12 @@ The wizard walks you through it:
 
 Afterwards the app sits in the tray. Double-click the icon to open the settings; the **Voice channels** tab lets you tick the channels for the join select.
 
+## Dashboard card
+
+[`examples/dashboard-card.yaml`](examples/dashboard-card.yaml) is a ready-made card that uses only built-in Home Assistant cards (no HACS): mute and deafen with the current call, the channel picker, camera, Go Live and disconnect buttons, the people in the call, and the audio settings. Add it via **Dashboard > Edit > Add card > Manual** and paste the file.
+
+The card uses the default entity ID prefix `discord`. If you chose another prefix in the app, replace `discord` in its entity IDs (e.g. `switch.discord_mute` becomes `switch.my_pc_mute`). Its labels are German; change the `name:` lines as you like.
+
 ## Where things are stored
 
 - Settings: `%APPDATA%\DiscordMqttBridge\config.json`
@@ -69,10 +80,12 @@ Base topic `discord_mqtt/<prefix>` (configurable):
 | `…/channel` | JSON: `connected`, `channel`, `guild`, `count`, `members`, `member_details` |
 | `…/speaking` | JSON: `self`, `users` |
 | `…/favorites` | JSON: `servers` → list of `channel`, `id`, `option` |
+| `…/call` | JSON: `self_mute`, `channel`, `server`, `members` (attributes of the mute/deaf switches) |
+| `…/picker` | JSON: `server`, `channel` (only with the "Server + channel" picker) |
 | `…/connection` | JSON: `state`, `ping` |
 | `…/notification` | JSON event (not retained) |
 | `…/user/<id>` | JSON: `volume`, `mute`, `name`, `avatar`, `muted`, `deafened`, `in_call` |
-| `…/<key>/set` | `ON` / `OFF` / `TOGGLE` for switches, numbers for volumes, option text for selects |
+| `…/<key>/set` | `ON` / `OFF` / `TOGGLE` for switches, numbers for volumes, option text for selects (also `…/server/set`, `…/channel/set`) |
 | `…/user/<id>/volume/set`, `…/user/<id>/mute/set` | per person |
 | `…/leave_channel/press`, `…/video/press`, `…/screenshare/press` | any payload |
 
