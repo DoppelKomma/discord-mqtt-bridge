@@ -33,20 +33,9 @@ Entity names can be English or German. In the app you can turn off the parts you
 1. Download `DiscordMqttBridge.exe` from the [latest release](../../releases/latest).
 2. Run it and follow the setup wizard.
 
-You need Windows 10/11, the Discord desktop app, and an MQTT broker connected to Home Assistant (e.g. the Mosquitto add-on).
+You need Windows 10/11, the Discord desktop app, and an MQTT broker connected to Home Assistant (e.g. the Mosquitto add-on). Discord only allows voice control for apps you own, so the wizard has you create your own application in the [Developer Portal](https://discord.com/developers/applications). Its name is shown on your profile if you use the status text.
 
-## Setup
-
-1. **Discord application.** Discord only allows voice control for apps you own, so you create one:
-   - In the [Developer Portal](https://discord.com/developers/applications), click **New Application**. Its name is shown on your profile if you use the status text.
-   - Under **OAuth2**, copy the **Client ID**, then **Reset Secret** and copy the **Client Secret**.
-   - Under **Redirects**, add `http://localhost` and save.
-2. **MQTT broker:** host, port, username, password.
-3. **Home Assistant:** device name, entity ID prefix (one per PC) and language.
-4. **Features:** what to create in Home Assistant.
-5. **Authorize:** click **Save and connect**, then **Authorize** in Discord. You only do this once.
-
-The app then runs in the tray. Click the icon to open the settings. Tick the channels for the join list on the **Voice channels** tab.
+Afterwards the app runs in the tray; click the icon for the settings.
 
 ## Dashboard card
 
