@@ -148,6 +148,9 @@ class Bridge:
                        "manufacturer": "Discord MQTT Bridge", "model": "discord-mqtt-bridge",
                        "sw_version": __version__}
         self.favorites: dict[str, str] = dict(cfg.get("voice_channels") or {})
+        self.channel_info: dict[str, tuple[str, str]] = {}  # channel id -> (server, channel), from the catalog
+        self.join_map: dict[str, str] = {}  # select option -> channel id
+        self.load_catalog()
         self.users: dict[str, str] = dict(cfg.get("users") or {})
         self.client_id = str(cfg["discord_client_id"])
         self.client_secret = get_secret("discord_client_secret") or ""
@@ -202,6 +205,8 @@ class Bridge:
         for feature in ("channel", "speaking", "activity"):  # turned off: drop old retained state
             if not self.on(feature):
                 self.mqtt.pub(self.t(feature), "")
+        if not self.on("channel"):
+            self.mqtt.pub(self.t("favorites"), "")
         for uid, st in list(self.user_state.items()):
             self.mqtt.pub(self.t(f"user/{uid}"), st)
         self.mqtt.pub(self.t("availability"), "online" if online else "offline")
@@ -246,9 +251,11 @@ class Bridge:
                 remove(comp, key)
 
         st = self.t("state")
-        for key, icon in (("mute", "mdi:microphone-off"), ("deaf", "mdi:headphones-off")):
-            add("switch", key, L[key], icon=icon, state_topic=st, command_topic=self.t(f"{key}/set"),
-                value_template="{{ 'ON' if value_json.%s else 'OFF' }}" % key)
+        add("switch", "mute", L["mute"], icon="mdi:microphone-off", state_topic=st, command_topic=self.t("mute/set"),
+            value_template="{{ 'ON' if value_json.mute else 'OFF' }}", json_attributes_topic=st,
+            json_attributes_template="{{ {'self_mute': value_json.self_mute} | tojson }}")
+        add("switch", "deaf", L["deaf"], icon="mdi:headphones-off", state_topic=st, command_topic=self.t("deaf/set"),
+            value_template="{{ 'ON' if value_json.deaf else 'OFF' }}")
         for key, icon in (("noise_suppression", "mdi:waveform"), ("echo_cancellation", "mdi:surround-sound"),
                           ("automatic_gain_control", "mdi:tune-vertical")):
             add_if("audio", "switch", key, L[key], icon=icon, state_topic=st, entity_category="config",
@@ -282,8 +289,9 @@ class Bridge:
         add_if("connection", "sensor", "ping", L["ping"], icon="mdi:timer-outline", state_topic=cn, unit_of_measurement="ms",
             state_class="measurement", value_template="{{ value_json.ping }}", entity_category="diagnostic")
         add_if("channel", "select", "join_channel", L["join_channel"], icon="mdi:phone-in-talk",
-            options=[L["not_connected"], *self.favorites.keys(), L["other_channel"]], state_topic=ch,
-            value_template="{{ value_json.select }}", command_topic=self.t("join_channel/set"))
+            options=[L["not_connected"], *self.join_options(), L["other_channel"]], state_topic=ch,
+            value_template="{{ value_json.select }}", command_topic=self.t("join_channel/set"),
+            json_attributes_topic=self.t("favorites"))
         add_if("channel", "button", "leave_channel", L["leave_channel"], icon="mdi:phone-hangup",
             command_topic=self.t("leave_channel/press"))
 
@@ -331,7 +339,9 @@ class Bridge:
         s = dict(self.state or {})
         for k in BOOL_SETTINGS:
             if k in d:
-                s[k] = bool(d[k])
+                s["self_mute" if k == "mute" else k] = bool(d[k])
+        # Discord reports mute=false while deafened, but deafening also mutes you (its app shows it so)
+        s["mute"] = bool(s.get("self_mute") or s.get("deaf"))
         devices_changed = False
         for side, attr in (("input", "input_devices"), ("output", "output_devices")):
             sd = d.get(side) or {}
@@ -409,8 +419,9 @@ class Bridge:
         v = vs.get("voice_state") or {}
         m = self.members[uid] = {
             "id": uid, "name": display_name(vs), "avatar": avatar_url(u),
-            "muted": bool(v.get("self_mute") or v.get("mute")), "deafened": bool(v.get("self_deaf") or v.get("deaf")),
+            "deafened": bool(v.get("self_deaf") or v.get("deaf")),
         }
+        m["muted"] = bool(v.get("self_mute") or v.get("mute") or m["deafened"])
         if uid != self.user_id and ("volume" in vs or "mute" in vs) and self.on("user_controls"):
             st = {"volume": round(float(vs.get("volume", 100))), "mute": bool(vs.get("mute", False)),
                   "name": m["name"], "avatar": m["avatar"], "muted": m["muted"], "deafened": m["deafened"],
@@ -428,7 +439,7 @@ class Bridge:
         ch = self.channel or {}
         members = sorted(self.members.values(), key=lambda m: m["name"].lower())
         cid = ch.get("id")
-        label = next((k for k, v in self.favorites.items() if v == cid), None) if cid else self.L["not_connected"]
+        label = next((k for k, v in self.join_map.items() if v == cid), None) if cid else self.L["not_connected"]
         self.mqtt.pub(self.t("channel"), {
             "connected": bool(cid), "channel_id": cid, "channel": ch.get("name"), "guild_id": ch.get("guild_id"),
             "guild": ch.get("guild"), "count": len(members), "members": [m["name"] for m in members],
@@ -570,10 +581,11 @@ class Bridge:
             self.mqtt.pub(self.t("activity"), self.activity)
             return
         if key == "join_channel":
+            self.join_options()  # current option -> channel id map
             if payload == L["not_connected"]:
                 await ipc.command("SELECT_VOICE_CHANNEL", {"channel_id": None})
-            elif payload in self.favorites:
-                await ipc.command("SELECT_VOICE_CHANNEL", {"channel_id": self.favorites[payload], "force": True},
+            elif payload in self.join_map:
+                await ipc.command("SELECT_VOICE_CHANNEL", {"channel_id": self.join_map[payload], "force": True},
                                   timeout=20)
             else:
                 self.publish_channel()  # snap the select back
@@ -597,7 +609,9 @@ class Bridge:
             v = parse_bool(payload, state.get(key))
             if v is not None and v == state.get(key):
                 return  # already so; also keeps OFF from switching Krisp to "None"
-            if v is not None:
+            if key == "mute" and v is False and state.get("deaf"):
+                args = {"deaf": False, "mute": False}  # like clicking the mic in Discord while deafened
+            elif v is not None:
                 args = {key: v}
         elif key in ("input_volume", "output_volume"):
             side = key.split("_")[0]
@@ -737,6 +751,38 @@ class Bridge:
                 except (TokenInvalid, Transient) as e:
                     log.warning("Background refresh failed: %s", e)
 
+    def load_catalog(self):
+        try:
+            self._index_catalog(json.loads(catalog_file().read_text(encoding="utf-8")))
+        except (OSError, ValueError):
+            pass
+
+    def _index_catalog(self, cat: dict):
+        self.channel_info = {c["id"]: (g.get("name") or "?", c["name"])
+                             for g in cat.values() for c in g.get("channels") or []}
+
+    def join_options(self) -> list[str]:
+        """Favourite channels as select options, sorted by server. With channels from more than one server
+        each option is "Server › Channel". Also builds join_map and publishes the grouped favourites."""
+        favs = []
+        for i, (label, cid) in enumerate(self.favorites.items()):
+            server, name = self.channel_info.get(cid, ("", label))
+            favs.append((server.lower(), i, server, name, cid))
+        favs.sort()
+        multi = len({f[2] for f in favs}) > 1
+        self.join_map, groups = {}, {}
+        for _, _, server, name, cid in favs:
+            option = f"{server} › {name}" if multi and server else name
+            while option in self.join_map:  # same name twice: keep both selectable
+                option += " "
+            self.join_map[option] = cid
+            groups.setdefault(server or "?", []).append({"channel": name, "id": cid, "option": option})
+        payload = json.dumps({"servers": groups}, ensure_ascii=False)
+        if payload != getattr(self, "_favorites_sent", None):
+            self._favorites_sent = payload
+            self.mqtt.pub(self.t("favorites"), payload)
+        return list(self.join_map)
+
     async def write_catalog(self, ipc: DiscordIPC):
         """All servers and their voice channels, for picking favourites in the GUI."""
         try:
@@ -751,6 +797,8 @@ class Bridge:
                 cat[g["id"]] = {"name": g.get("name") or g["id"],
                                 "channels": [{"id": c["id"], "name": c["name"]} for c in chans
                                              if c.get("type") in (2, 13)]}
+            self._index_catalog(cat)
+            self.publish_discovery()
             path = catalog_file()
             tmp = path.with_suffix(".tmp")
             tmp.write_text(json.dumps(cat, indent=1, ensure_ascii=False), encoding="utf-8")

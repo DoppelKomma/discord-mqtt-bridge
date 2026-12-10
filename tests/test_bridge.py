@@ -1,4 +1,5 @@
 import asyncio
+import json
 
 import pytest
 
@@ -144,3 +145,45 @@ def test_old_auto_user_entities_setting():
     cfg = Config(dict(DEFAULTS, auto_user_entities=False))
     assert cfg.feature("user_controls") is False
     assert cfg.feature("audio") is True
+
+
+def test_mute_while_deafened(bridge):
+    bridge.apply_voice_settings({"mute": False, "deaf": True})
+    assert bridge.state["mute"] is True and bridge.state["self_mute"] is False
+    bridge.apply_voice_settings({"mute": False, "deaf": False})
+    assert bridge.state["mute"] is False
+
+
+def test_unmute_while_deafened_undeafens(bridge):
+    calls = []
+
+    class FakeIPC:
+        async def command(self, cmd, args=None, evt=None, timeout=15):
+            calls.append((cmd, args))
+            return {}
+
+    bridge.ipc = FakeIPC()
+    bridge.online = True
+    bridge.apply_voice_settings({"mute": False, "deaf": True})
+
+    async def go():
+        await bridge.command("discord_mqtt/pc1/mute/set", "ON")   # already muted by deafen: nothing
+        await bridge.command("discord_mqtt/pc1/mute/set", "OFF")
+
+    asyncio.run(go())
+    assert calls == [("SET_VOICE_SETTINGS", {"deaf": False, "mute": False})]
+
+
+def test_channel_options_grouped_by_server(bridge):
+    bridge.favorites = {"Couch": "1", "Keller": "2", "General": "3"}
+    bridge._index_catalog({"a": {"name": "Minze", "channels": [{"id": "1", "name": "Couch"}, {"id": "2", "name": "Keller"}]},
+                           "b": {"name": "Alpha", "channels": [{"id": "3", "name": "General"}]}})
+    ent = bridge.build_discovery()
+    opts = ent["homeassistant/select/pc1/join_channel/config"]["options"]
+    assert opts == ["Not connected", "Alpha › General", "Minze › Couch", "Minze › Keller", "Other channel"]
+    fav = [p for t, p, _ in bridge.mqtt.sent if t == "discord_mqtt/pc1/favorites"][-1]
+    assert json.loads(fav)["servers"]["Minze"][1] == {"channel": "Keller", "id": "2", "option": "Minze › Keller"}
+    # one server only: plain names
+    bridge.favorites = {"Couch": "1", "Keller": "2"}
+    opts = bridge.build_discovery()["homeassistant/select/pc1/join_channel/config"]["options"]
+    assert opts == ["Not connected", "Couch", "Keller", "Other channel"]

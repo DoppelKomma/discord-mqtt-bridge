@@ -10,7 +10,7 @@ All entities belong to one device (default name "Discord"). With the default ent
 
 | Entity | What it does |
 |---|---|
-| `switch.discord_mute`, `switch.discord_deaf` | Your mute and deafen state, switchable |
+| `switch.discord_mute`, `switch.discord_deaf` | Your mute and deafen state, switchable. Like in Discord, deafening also shows you as muted, and unmuting while deafened undeafens you (the plain mute flag is in the `self_mute` attribute) |
 | `switch.discord_noise_suppression`, `_echo_cancellation`, `_automatic_gain_control` | Voice processing (noise suppression is Discord's "Standard" mode; Krisp can't be read or set) |
 | `number.discord_input_volume`, `number.discord_output_volume` | Mic 0–100 %, output 0–200 % |
 | `select.discord_mode` | Voice activity or push to talk |
@@ -19,7 +19,7 @@ All entities belong to one device (default name "Discord"). With the default ent
 | `sensor.discord_channel`, `sensor.discord_members` | Current channel and server, who's in it (attributes include avatars and mute state) |
 | `binary_sensor.discord_speaking`, `binary_sensor.discord_anyone_speaking` | Speaking indicators |
 | `sensor.discord_connection`, `sensor.discord_ping` | Voice connection state and ping |
-| `select.discord_join_channel`, `button.discord_leave_channel` | Join one of your favourite channels or disconnect |
+| `select.discord_join_channel`, `button.discord_leave_channel` | Join one of your favourite channels or disconnect. With favourites on several servers, options read "Server › Channel"; the `servers` attribute lists them grouped by server for custom cards |
 | `number.discord_user_<id>_volume`, `switch.discord_user_<id>_mute` | Per-person volume and local mute, created automatically for everyone in your channel |
 | `event.discord_notification` | Discord notifications (title, body, author) |
 | `text.discord_activity` | A custom status text shown on your profile |
@@ -65,9 +65,10 @@ Base topic `discord_mqtt/<prefix>` (configurable):
 | Topic | Payload |
 |---|---|
 | `…/availability` | `online` / `offline` (retained, last will) |
-| `…/state` | JSON: `mute`, `deaf`, `noise_suppression`, `echo_cancellation`, `automatic_gain_control`, `input_volume`, `output_volume`, `input_device`, `output_device`, `mode` |
+| `…/state` | JSON: `mute` (also true while deafened), `self_mute`, `deaf`, `noise_suppression`, `echo_cancellation`, `automatic_gain_control`, `input_volume`, `output_volume`, `input_device`, `output_device`, `mode` |
 | `…/channel` | JSON: `connected`, `channel`, `guild`, `count`, `members`, `member_details` |
 | `…/speaking` | JSON: `self`, `users` |
+| `…/favorites` | JSON: `servers` → list of `channel`, `id`, `option` |
 | `…/connection` | JSON: `state`, `ping` |
 | `…/notification` | JSON event (not retained) |
 | `…/user/<id>` | JSON: `volume`, `mute`, `name`, `avatar`, `muted`, `deafened`, `in_call` |
@@ -81,7 +82,6 @@ Retained command messages are ignored, so a stale retained `set` can't replay af
 
 - Camera and screen share have no readable state; the buttons only toggle. Go Live only works when Discord has detected a game.
 - Krisp noise suppression can't be read or controlled.
-- While deafened, Discord reports `mute: false`.
 - Windows only for now. The Discord side also works on macOS and Linux in principle (Unix sockets), but it isn't tested there and "Start with Windows" doesn't exist there.
 
 ## Running from source
