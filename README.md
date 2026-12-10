@@ -13,6 +13,8 @@ You need Windows 10/11, the Discord desktop app, and an MQTT broker connected to
 
 Afterwards the app runs in the tray; click the icon for the settings.
 
+<img src="docs/app-wizard.png" alt="Setup wizard, MQTT step" width="400"> <img src="docs/app-features.png" alt="Features tab in the settings" width="400">
+
 **Updating:** the app checks GitHub for a new release once a day and offers it in the tray menu and on the Status tab; one click downloads it and restarts the app. Settings and tokens are kept. The daily check can be turned off on the Status tab.
 
 <details>
