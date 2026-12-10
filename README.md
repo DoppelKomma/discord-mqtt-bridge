@@ -23,7 +23,7 @@ All entities belong to one device (default name "Discord"). With the default ent
 | `select.discord_server`, `select.discord_channel` | Only with the channel picker set to "Server + channel": pick a server (only changes the channel list), then a channel (joins it; "Not connected" leaves) |
 | `number.discord_user_<id>_volume`, `switch.discord_user_<id>_mute` | Per-person volume and local mute, created automatically for everyone in your channel |
 | `event.discord_notification` | Discord notifications (title, body, author) |
-| `text.discord_activity` | A custom status text shown on your profile |
+| `text.discord_activity` | A custom status text shown on your profile, under "Playing <your Discord app's name>" (at least 2 characters; empty clears it) |
 | `button.discord_video`, `button.discord_screenshare` | Toggle camera / Go Live (Discord reports no state for these) |
 
 Entity names are available in English and German.
@@ -46,14 +46,15 @@ Requirements: Windows 10/11, the Discord desktop app, and an MQTT broker that Ho
 The wizard walks you through it:
 
 1. **Create a Discord application.** Discord only grants voice control to an app's own developer, so everyone creates their own small private app (free, two minutes):
-   - Open the [Developer Portal](https://discord.com/developers/applications) and click **New Application**.
+   - Open the [Developer Portal](https://discord.com/developers/applications) and click **New Application**. Choose the name with care: if you use the status text, your profile shows it as "Playing <app name>".
    - Under **OAuth2**, copy the **Client ID**, click **Reset Secret** and copy the **Client Secret**.
    - Under **Redirects**, add `http://localhost` and save.
 2. **MQTT broker:** host, port, username and password. Use **Test connection** to check.
 3. **Home Assistant:** device name, entity ID prefix and the language of the entity names. Use a different prefix per PC if you run it on several.
-4. **Authorize:** click **Save and connect**, then **Authorize** in the window Discord shows. This happens once; the app renews its access by itself.
+4. **Features:** choose which entities you want (see above).
+5. **Authorize:** click **Save and connect**, then **Authorize** in the window Discord shows. This happens once; the app renews its access by itself.
 
-Afterwards the app sits in the tray. Double-click the icon to open the settings; the **Voice channels** tab lets you tick the channels for the join select.
+Afterwards the app sits in the tray. Click the icon to open the settings; the **Voice channels** tab lets you tick the channels for the join select.
 
 ## Dashboard card
 
